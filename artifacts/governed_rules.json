@@ -1,0 +1,51 @@
+{
+  "version": "v1",
+  "generated_at": "2026-03-22T05:12:58Z",
+  "rule_count": 4,
+  "rules": [
+    {
+      "key": "LOOKUP:TDPROC_FACT.CUST_KEY_ID",
+      "value": "{\"ddm_table\": \"TDPROC_FACT\", \"ddm_column\": \"CUST_KEY_ID\", \"lookup_table\": \"TDCUST_INFO\", \"lookup_key_column\": \"CUST_KEY_ID\", \"lookup_component_columns\": [\"CUST_GRP_KEY_NUM\", \"CUST_SUB_DIV_KEY_NUM\", \"CUST_BR_KEY_NUM\"], \"target_schema\": \"ANALYTICS_DENTAL_DDZ\", \"target_table\": \"T_DNT_CLM\", \"target_component_columns\": [\"RPT_NUM\", \"SBDIV_ID\", \"CLM_BR_ID\"], \"rule_name\": \"lookup_key:TDPROC_FACT.CUST_KEY_ID\", \"rationale\": \"mapping - CLM_PROC_Load_TDPROC_FACT_file\\n\\nfetched from TDCUST_INFO table using lookup in DDM - \\n:LKP.LKP_TDCUST_INFO_Key(RTRIM(to_char(group_var)), RTRIM(sub_div_var), RTRIM(branch_var))\", \"confidence\": 0.9}",
+      "rule_type": "lookup_key",
+      "resolution_type": "governance_patch",
+      "scope": "global",
+      "source": "bootstrapped_candidate",
+      "filename": "",
+      "review_key": "lookup_key:TDPROC_FACT.CUST_KEY_ID",
+      "status": "published"
+    },
+    {
+      "key": "LOOKUP:TDPROC_FACT.PLN_KEY_ID",
+      "value": "{\"ddm_table\": \"TDPROC_FACT\", \"ddm_column\": \"PLN_KEY_ID\", \"lookup_table\": \"TDPLN\", \"lookup_key_column\": \"PLN_KEY_ID\", \"lookup_component_columns\": [\"PLN_GRP_KEY_NUM\", \"PLN_KEY_NUM\"], \"target_schema\": \"ANALYTICS_DENTAL_DDZ\", \"target_table\": \"T_DNT_CLM_CHRG\", \"target_component_columns\": [\"RPT_NUM\", \"CHRG_PLN_KEY_NUM\"], \"rule_name\": \"lookup_key:TDPROC_FACT.PLN_KEY_ID\", \"rationale\": \"mapping - CLM_PROC_Load_TDPROC_FACT_file\\nPLN_KEY_ID is fetched from TDPLN table using lookup in DDM -\\nlookup condition is on PLN_GRP_KEY_NUM and PLN_KEY_NUM\", \"confidence\": 0.9}",
+      "rule_type": "lookup_key",
+      "resolution_type": "governance_patch",
+      "scope": "global",
+      "source": "bootstrapped_candidate",
+      "filename": "",
+      "review_key": "lookup_key:TDPROC_FACT.PLN_KEY_ID",
+      "status": "published"
+    },
+    {
+      "key": "LOOKUP:TDPROC_FACT.PRVD_KEY_ID",
+      "value": "{\"ddm_table\": \"TDPROC_FACT\", \"ddm_column\": \"PRVD_KEY_ID\", \"lookup_table\": \"TDPRVD_INFO\", \"lookup_key_column\": \"PRVD_KEY_ID\", \"lookup_component_columns\": [\"PRVD_KEY_TEL_NUM\", \"PRVD_KEY_ST_CD\", \"PRVD_KEY_LST_NM\", \"PRVD_KEY_FRST_NM_INIT\", \"PRVD_KEY_UNQ_NUM\"], \"target_schema\": \"ANALYTICS_DENTAL_DDZ\", \"target_table\": \"T_DNT_CLM_CHRG\", \"target_component_columns\": [\"PRVD_TEL_NUM\", \"PRVD_PHYS_RGN_CD\", \"PRVD_PRTL_LST_NM\", \"PRVD_INIT_OF_GV_1_NM\", \"PRVD_CONCAT_ID_SEQ_NUM\"], \"rule_name\": \"lookup_key:TDPROC_FACT.PRVD_KEY_ID\", \"rationale\": \"mapping - CLM_PROC_Load_TDPROC_FACT_file\\nfetched from TDPRVD_INFO table using lookup in DDM- \\n:LKP.LKP_TDPRVD_INFO_Key(PRVD_KEY_TEL_NUM, rtrim(PRVD_KEY_ST_CD), rtrim(PRVD_KEY_LST_NM), PRVD_KEY_FRST_NM_INIT, PRVD_KEY_UNQ_NUM)\\n\\nin DDM, there is an update mapping  - m_Sync_Keys_TDPROC_FACT_Adj_Rec which syncronizes the base claims and adjustments with the same Provider keys\\n\\nthey update TDPROC_FACT table with PRVD_KEY_ID from TDPROC_FACT table after joining it with TDCLM_INFO and T_STG_TDCLM tables\\nfor REC_TYP_CD <> B\", \"confidence\": 0.9}",
+      "rule_type": "lookup_key",
+      "resolution_type": "governance_patch",
+      "scope": "global",
+      "source": "bootstrapped_candidate",
+      "filename": "",
+      "review_key": "lookup_key:TDPROC_FACT.PRVD_KEY_ID",
+      "status": "published"
+    },
+    {
+      "key": "SPLIT:TDPROC_FACT.MCR_RSN_CD",
+      "value": "{\"ddm_table\": \"TDPROC_FACT\", \"ddm_column\": \"MCR_RSN_CD\", \"target_schema\": \"ANALYTICS_DENTAL_DDZ\", \"target_table\": \"T_DNT_CLM_CHRG\", \"target_columns\": [\"INTGRL_PROC_RSN_1_CD\", \"INTGRL_PROC_RSN_2_CD\"], \"reconstruction_sql\": \"INTGRL_PROC_RSN_1_CD || INTGRL_PROC_RSN_2_CD\", \"rule_name\": \"split:TDPROC_FACT.MCR_RSN_CD\", \"rationale\": \"MCR_RSN_CD column in DDM is distributed into 2 columns in USDH.\\n1st character goes to INTGRL_PROC_RSN_1_CD and second to \\nINTGRL_PROC_RSN_2_CD\", \"confidence\": 0.82}",
+      "rule_type": "split_column",
+      "resolution_type": "governance_patch",
+      "scope": "global",
+      "source": "bootstrapped_candidate",
+      "filename": "",
+      "review_key": "split_column:TDPROC_FACT.MCR_RSN_CD",
+      "status": "published"
+    }
+  ]
+}

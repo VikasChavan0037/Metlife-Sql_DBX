@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.env
+app/.env
+app/.streamlit/secrets.toml
+
+frontend/node_modules/
+frontend/dist/
+
+artifacts/run_traces.jsonl
+artifacts/retrieval_embedding_cache.json
+
+.DS_Store
+.idea/
+.vscode/

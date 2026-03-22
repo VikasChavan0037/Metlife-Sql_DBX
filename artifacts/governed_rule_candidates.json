@@ -1,0 +1,140 @@
+{
+  "version": "v1",
+  "generated_at": "2026-03-22T05:18:53Z",
+  "candidate_count": 4,
+  "candidates": [
+    {
+      "candidate_id": "lookup_key:TDPROC_FACT.CLMNT_KEY_ID",
+      "rule_type": "lookup_key",
+      "key": "LOOKUP:TDPROC_FACT.CLMNT_KEY_ID",
+      "ddm_table": "TDPROC_FACT",
+      "ddm_column": "CLMNT_KEY_ID",
+      "source_type": "bootstrapped_workbook_comment",
+      "source_sheet": "DDM - USDH",
+      "confidence": 0.9,
+      "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nfetched from TDCLMNT_INFO table using lookup in DDM - \n:LKP.LKP_TDCLMNT_INFO_Key(CUST_DNT_KEY_NUM, RTRIM(EMPE_KEY_NUM), EMPE_PTNT_KEY_REL_CD, EMPE_PTNT_KEY_REL_SEQ)",
+      "payload": {
+        "ddm_table": "TDPROC_FACT",
+        "ddm_column": "CLMNT_KEY_ID",
+        "lookup_table": "TDCLMNT_INFO",
+        "lookup_key_column": "CLMNT_KEY_ID",
+        "lookup_component_columns": [
+          "CUST_DNT_KEY_NUM",
+          "EMPE_KEY_NUM",
+          "EMPE_PTNT_KEY_REL_CD",
+          "EMPE_PTNT_KEY_REL_SEQ"
+        ],
+        "target_schema": "ANALYTICS_DENTAL_DDZ",
+        "target_table": "T_DNT_CLM",
+        "target_component_columns": [
+          "UCS_CUST_NUM",
+          "SBSCR_ID",
+          "CLM_PTNT_REL_CD",
+          "PTNT_REL_SEQ_NUM"
+        ],
+        "rule_name": "lookup_key:TDPROC_FACT.CLMNT_KEY_ID",
+        "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nfetched from TDCLMNT_INFO table using lookup in DDM - \n:LKP.LKP_TDCLMNT_INFO_Key(CUST_DNT_KEY_NUM, RTRIM(EMPE_KEY_NUM), EMPE_PTNT_KEY_REL_CD, EMPE_PTNT_KEY_REL_SEQ)",
+        "confidence": 0.9
+      }
+    },
+    {
+      "candidate_id": "lookup_key:TDPROC_FACT_DELETE.CLMNT_KEY_ID",
+      "rule_type": "lookup_key",
+      "key": "LOOKUP:TDPROC_FACT_DELETE.CLMNT_KEY_ID",
+      "ddm_table": "TDPROC_FACT_DELETE",
+      "ddm_column": "CLMNT_KEY_ID",
+      "source_type": "bootstrapped_workbook_comment",
+      "source_sheet": "DDM - USDH",
+      "confidence": 0.9,
+      "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nfetched from TDCLMNT_INFO table using lookup in DDM - \n:LKP.LKP_TDCLMNT_INFO_Key(CUST_DNT_KEY_NUM, RTRIM(EMPE_KEY_NUM), EMPE_PTNT_KEY_REL_CD, EMPE_PTNT_KEY_REL_SEQ)",
+      "payload": {
+        "ddm_table": "TDPROC_FACT_DELETE",
+        "ddm_column": "CLMNT_KEY_ID",
+        "lookup_table": "TDCLMNT_INFO",
+        "lookup_key_column": "CLMNT_KEY_ID",
+        "lookup_component_columns": [
+          "CUST_DNT_KEY_NUM",
+          "EMPE_KEY_NUM",
+          "EMPE_PTNT_KEY_REL_CD",
+          "EMPE_PTNT_KEY_REL_SEQ"
+        ],
+        "target_schema": "ANALYTICS_DENTAL_DDZ",
+        "target_table": "T_DNT_CLM_CHRG",
+        "target_component_columns": [
+          "PRVD_TEL_NUM",
+          "PRVD_PHYS_RGN_CD",
+          "PRVD_PRTL_LST_NM",
+          "PRVD_INIT_OF_GV_1_NM",
+          "PRVD_CONCAT_ID_SEQ_NUM"
+        ],
+        "rule_name": "lookup_key:TDPROC_FACT_DELETE.CLMNT_KEY_ID",
+        "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nfetched from TDCLMNT_INFO table using lookup in DDM - \n:LKP.LKP_TDCLMNT_INFO_Key(CUST_DNT_KEY_NUM, RTRIM(EMPE_KEY_NUM), EMPE_PTNT_KEY_REL_CD, EMPE_PTNT_KEY_REL_SEQ)",
+        "confidence": 0.9
+      }
+    },
+    {
+      "candidate_id": "lookup_key:TDPROC_FACT_DELETE.PLN_KEY_ID",
+      "rule_type": "lookup_key",
+      "key": "LOOKUP:TDPROC_FACT_DELETE.PLN_KEY_ID",
+      "ddm_table": "TDPROC_FACT_DELETE",
+      "ddm_column": "PLN_KEY_ID",
+      "source_type": "bootstrapped_workbook_comment",
+      "source_sheet": "DDM - USDH",
+      "confidence": 0.9,
+      "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nPLN_KEY_ID is fetched from TDPLN table using lookup in DDM - \nlookup condition is on PLN_GRP_KEY_NUM and PLN_KEY_NUM",
+      "payload": {
+        "ddm_table": "TDPROC_FACT_DELETE",
+        "ddm_column": "PLN_KEY_ID",
+        "lookup_table": "TDPLN",
+        "lookup_key_column": "PLN_KEY_ID",
+        "lookup_component_columns": [
+          "PLN_GRP_KEY_NUM",
+          "PLN_KEY_NUM"
+        ],
+        "target_schema": "ANALYTICS_DENTAL_DDZ",
+        "target_table": "T_DNT_CLM",
+        "target_component_columns": [
+          "RPT_NUM",
+          "SBDIV_ID",
+          "CLM_BR_ID"
+        ],
+        "rule_name": "lookup_key:TDPROC_FACT_DELETE.PLN_KEY_ID",
+        "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nPLN_KEY_ID is fetched from TDPLN table using lookup in DDM - \nlookup condition is on PLN_GRP_KEY_NUM and PLN_KEY_NUM",
+        "confidence": 0.9
+      }
+    },
+    {
+      "candidate_id": "lookup_key:T_INT_DSEASE_MGMT_PROC.CLMNT_KEY_ID",
+      "rule_type": "lookup_key",
+      "key": "LOOKUP:T_INT_DSEASE_MGMT_PROC.CLMNT_KEY_ID",
+      "ddm_table": "T_INT_DSEASE_MGMT_PROC",
+      "ddm_column": "CLMNT_KEY_ID",
+      "source_type": "bootstrapped_workbook_comment",
+      "source_sheet": "DDM - USDH",
+      "confidence": 0.9,
+      "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nfetched from TDCLMNT_INFO table using lookup in DDM -\n:LKP.LKP_TDCLMNT_INFO_Key(CUST_DNT_KEY_NUM, RTRIM(EMPE_KEY_NUM), EMPE_PTNT_KEY_REL_CD, EMPE_PTNT_KEY_REL_SEQ)",
+      "payload": {
+        "ddm_table": "T_INT_DSEASE_MGMT_PROC",
+        "ddm_column": "CLMNT_KEY_ID",
+        "lookup_table": "TDCLMNT_INFO",
+        "lookup_key_column": "CLMNT_KEY_ID",
+        "lookup_component_columns": [
+          "CUST_DNT_KEY_NUM",
+          "EMPE_KEY_NUM",
+          "EMPE_PTNT_KEY_REL_CD",
+          "EMPE_PTNT_KEY_REL_SEQ"
+        ],
+        "target_schema": "ANALYTICS_DENTAL_DDZ",
+        "target_table": "T_DNT_CLM",
+        "target_component_columns": [
+          "RPT_NUM",
+          "SBDIV_ID",
+          "CLM_BR_ID"
+        ],
+        "rule_name": "lookup_key:T_INT_DSEASE_MGMT_PROC.CLMNT_KEY_ID",
+        "rationale": "mapping - CLM_PROC_Load_TDPROC_FACT_file\nfetched from TDCLMNT_INFO table using lookup in DDM -\n:LKP.LKP_TDCLMNT_INFO_Key(CUST_DNT_KEY_NUM, RTRIM(EMPE_KEY_NUM), EMPE_PTNT_KEY_REL_CD, EMPE_PTNT_KEY_REL_SEQ)",
+        "confidence": 0.9
+      }
+    }
+  ]
+}

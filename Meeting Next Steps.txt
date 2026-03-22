@@ -1,0 +1,21 @@
+Alterx to Databricks
+ClaudeAI for Migration - 40% accuracy - Spark Conversion ;; still taking time for refactoring
+Schema Analyser
+Accelerator Alterx to Databricks (SQL to Databricks)
+       How many lines of code
+	   What are the bottlenecks - 4-5 hours
+	   Sample Codes
+	   What are the alternatives to best leverage it out
+	   
+Fridays work for the questions
+	On ClaudeAI
+	how they are leveraging
+	Oracle to Snowflake - BHSF backpocket for the demo
+	
+	
+Macy's
+
+
+Unstructure Data Understanding for Collibra <> New Acquistions, collibra DQLAbs, POC that we can connect to confluence, unstructure data to collibra
+
+AI, LLM 

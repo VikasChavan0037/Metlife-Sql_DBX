@@ -1,0 +1,100 @@
+{
+  "version": "v2",
+  "notes": "This catalog expands benchmark coverage through reviewed case definitions over the current source corpus. Acceptance gating remains tied only to full-query release cases so repeated files do not artificially inflate release readiness.",
+  "cases": [
+    {
+      "case_id": "trend_full_release",
+      "filename": "Trend Report SQL Query.txt",
+      "family": "aggregation_report",
+      "description": "Full-query release case for the trend report conversion.",
+      "focus_patterns": [
+        "history_max_key_id",
+        "cur_rec_indicator",
+        "provider_composite_key"
+      ],
+      "counts_toward_acceptance": true
+    },
+    {
+      "case_id": "trend_history_selection",
+      "filename": "Trend Report SQL Query.txt",
+      "family": "history_versioned_claim_logic",
+      "description": "Focused case for versioned claim-history selection and current-row routing.",
+      "focus_patterns": [
+        "history_max_key_id",
+        "cur_rec_indicator"
+      ],
+      "counts_toward_acceptance": false
+    },
+    {
+      "case_id": "trend_charge_route_and_split",
+      "filename": "Trend Report SQL Query.txt",
+      "family": "charge_route_and_split_keys",
+      "description": "Focused case for charge-centric routing, split-column reconstruction, and composite lookup rewrites.",
+      "focus_patterns": [
+        "provider_composite_key"
+      ],
+      "counts_toward_acceptance": false
+    },
+    {
+      "case_id": "trend_enum_aggregation",
+      "filename": "Trend Report SQL Query.txt",
+      "family": "enum_heavy_reporting",
+      "description": "Focused case for enum normalization and aggregate parity in trend reporting.",
+      "focus_patterns": [],
+      "counts_toward_acceptance": false
+    },
+    {
+      "case_id": "allprvdr_full_release",
+      "filename": "AllPrvdrWithPaidClaimIndV3SQL.txt",
+      "family": "provider_lookup_composite_key",
+      "description": "Full-query release case for the provider-centric conversion.",
+      "focus_patterns": [
+        "provider_composite_key",
+        "history_max_key_id",
+        "cur_rec_indicator"
+      ],
+      "counts_toward_acceptance": true
+    },
+    {
+      "case_id": "allprvdr_provider_lookup",
+      "filename": "AllPrvdrWithPaidClaimIndV3SQL.txt",
+      "family": "provider_lookup_composite_key",
+      "description": "Focused case for provider composite-key lookup and provider join reconstruction.",
+      "focus_patterns": [
+        "provider_composite_key"
+      ],
+      "counts_toward_acceptance": false
+    },
+    {
+      "case_id": "allprvdr_history_selection",
+      "filename": "AllPrvdrWithPaidClaimIndV3SQL.txt",
+      "family": "history_versioned_claim_logic",
+      "description": "Focused case for claim-history selection and current-row logic in the provider query.",
+      "focus_patterns": [
+        "history_max_key_id",
+        "cur_rec_indicator"
+      ],
+      "counts_toward_acceptance": false
+    },
+    {
+      "case_id": "allprvdr_unsupported_fields",
+      "filename": "AllPrvdrWithPaidClaimIndV3SQL.txt",
+      "family": "unsupported_field_governance",
+      "description": "Focused case for governed unsupported mappings such as provider-side unavailable attributes.",
+      "focus_patterns": [],
+      "counts_toward_acceptance": false
+    }
+  ],
+  "default_cases": [
+    {
+      "filename": "Trend Report SQL Query.txt",
+      "family": "aggregation_report",
+      "description": "Full-query release case for the trend report conversion."
+    },
+    {
+      "filename": "AllPrvdrWithPaidClaimIndV3SQL.txt",
+      "family": "provider_lookup_composite_key",
+      "description": "Full-query release case for the provider-centric conversion."
+    }
+  ]
+}
