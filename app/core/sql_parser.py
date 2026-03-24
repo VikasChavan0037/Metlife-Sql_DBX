@@ -42,6 +42,46 @@ def _preview(sql: str, max_len: int = 180) -> str:
     return compact[: max_len - 3] + "..."
 
 
+def _candidate_reference_names(alias: str, left: object, source: object) -> List[str]:
+    candidates: List[str] = []
+
+    def _append(value: object) -> None:
+        text = str(value or "").strip()
+        if text and text not in candidates:
+            candidates.append(text)
+
+    _append(alias)
+    if isinstance(left, exp.Table):
+        _append(left.name)
+        _append(_table_sql(left))
+        _append(left.alias_or_name)
+    elif hasattr(left, "alias_or_name"):
+        _append(getattr(left, "alias_or_name", ""))
+
+    source_expression = getattr(source, "expression", None)
+    if isinstance(source_expression, exp.Table):
+        _append(source_expression.name)
+        _append(_table_sql(source_expression))
+        _append(source_expression.alias_or_name)
+    elif hasattr(source_expression, "alias_or_name"):
+        _append(getattr(source_expression, "alias_or_name", ""))
+
+    parent = getattr(source_expression, "parent", None)
+    if isinstance(parent, exp.CTE):
+        _append(parent.alias_or_name)
+
+    return candidates
+
+
+def _resolve_non_physical_source(alias: str, left: object, source: object, cte_names: Iterable[str]) -> tuple[str, bool]:
+    known_ctes = {str(name).upper() for name in cte_names}
+    candidates = _candidate_reference_names(alias, left, source)
+    for candidate in candidates:
+        if candidate.upper() in known_ctes:
+            return candidate, True
+    return (candidates[0] if candidates else alias), False
+
+
 def build_query_dossier(sql_text: str, filename: Optional[str] = None, dialect_pack_name: str = "db2_ddm") -> QueryDossier:
     pack = get_dialect_pack(dialect_pack_name)
     normalized_sql = pack.normalize_for_parse(sql_text)
@@ -67,9 +107,8 @@ def build_query_dossier(sql_text: str, filename: Optional[str] = None, dialect_p
         selected_sources = getattr(scope, "selected_sources", {})
         physical_aliases = []
 
-        for alias, (_, source) in selected_sources.items():
+        for alias, (left, source) in selected_sources.items():
             is_physical = isinstance(source, exp.Table)
-            is_cte_reference = not is_physical
             if is_physical:
                 full_name = _table_sql(source)
                 if full_name.upper() == "SYSIBM.SYSDUMMY1":
@@ -86,7 +125,7 @@ def build_query_dossier(sql_text: str, filename: Optional[str] = None, dialect_p
                     is_cte_reference=False,
                 )
             else:
-                source_name = alias
+                source_name, is_cte_reference = _resolve_non_physical_source(alias, left, source, ctes.keys())
                 key = (scope_name, alias, source_name)
                 table_refs[key] = QueryTableRef(
                     full_name=source_name,
@@ -137,6 +176,14 @@ def build_query_dossier(sql_text: str, filename: Optional[str] = None, dialect_p
                 deps.append(table_ref.table)
         cte.dependencies = sorted(set(dep for dep in deps if dep.upper() != cte.name.upper()))
 
+    final_select_dependencies = sorted(
+        {
+            table_ref.table
+            for table_ref in table_refs.values()
+            if table_ref.scope_name == "ROOT" and table_ref.is_cte_reference and table_ref.table.upper() in ctes
+        }
+    )
+
     predicates = []
     for predicate in list(statement.find_all(exp.Where)) + list(statement.find_all(exp.Having)):
         predicates.append(predicate.this.sql())
@@ -160,6 +207,7 @@ def build_query_dossier(sql_text: str, filename: Optional[str] = None, dialect_p
         statement_sql=statement.sql(pretty=True),
         physical_tables=list(table_refs.values()),
         ctes=list(ctes.values()),
+        final_select_dependencies=final_select_dependencies,
         columns=column_refs,
         joins=joins,
         predicates=predicates,
@@ -263,6 +311,7 @@ def serialize_dossier(dossier: QueryDossier) -> dict:
         "tables": _public_table_list(dossier),
         "physical_tables": [to_dict(item) for item in dossier.physical_tables if item.is_physical],
         "ctes": [to_dict(item) for item in dossier.ctes],
+        "final_select_dependencies": dossier.final_select_dependencies,
         "columns": _public_column_list(dossier),
         "column_refs": [to_dict(item) for item in dossier.columns],
         "joins": [to_dict(item) for item in dossier.joins],

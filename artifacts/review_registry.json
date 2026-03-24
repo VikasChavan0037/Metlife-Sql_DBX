@@ -3,7 +3,7 @@
     "DDM_PlanUtilization_MemberActivity_Report.sql": [
       {
         "created_at": "2026-03-22T05:12:58Z",
-        "decision_id": "rvw_c3030eaeee5d",
+        "decision_id": "rvw_2f1f76a4bbb3",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "C.CLMNT_KEY_ID",
         "override_value": "T_GRP_MBR.mbr_multpurp_1_txt",
@@ -13,8 +13,8 @@
         "review_type": "consistency_finding",
         "reviewer_notes": "",
         "scope": "file",
-        "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "status": "published",
+        "updated_at": "2026-03-22T11:15:01Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
@@ -28,12 +28,12 @@
         "review_type": "consistency_finding",
         "reviewer_notes": "",
         "scope": "global",
-        "status": "pending_governance",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "status": "published",
+        "updated_at": "2026-03-22T11:15:01Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
-        "decision_id": "rvw_4661953ca3db",
+        "decision_id": "rvw_7ca61173ae89",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "C.CUST_DNT_KEY_NUM",
         "override_value": "T_GRP_MBR.mbr_multpurp_3_txt",
@@ -43,8 +43,8 @@
         "review_type": "consistency_finding",
         "reviewer_notes": "",
         "scope": "file",
-        "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "status": "pending_governance",
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
@@ -59,7 +59,7 @@
         "reviewer_notes": "",
         "scope": "global",
         "status": "pending_governance",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
@@ -74,29 +74,29 @@
         "reviewer_notes": "",
         "scope": "file",
         "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
-      },
-      {
-        "created_at": "2026-03-22T05:12:58Z",
-        "decision_id": "rvw_278c951b2b00",
-        "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
-        "override_key": "route:TDPROC_FACT",
-        "override_value": "ANALYTICS_DENTAL_DDZ.T_DNT_CLM_CHRG",
-        "recommendation_label": "Route to ANALYTICS_DENTAL_DDZ.T_DNT_CLM_CHRG",
-        "resolution_type": "governance_patch",
-        "review_key": "consistency:query_route:F0518DBA.TDPROC_FACT",
-        "review_type": "consistency_finding",
-        "reviewer_notes": "",
-        "scope": "file",
-        "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
         "decision_id": "rvw_41bdbcbc7a14",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "route:TDPROC_FACT",
-        "override_value": "ANALYTICS_DENTAL_DDZ.T_DNT_CLM_CHRG",
+        "override_value": "ANALYTICS_DENTAL_DDZ.T_DNT_CLM",
+        "recommendation_label": "Route to ANALYTICS_DENTAL_DDZ.T_DNT_CLM_CHRG",
+        "resolution_type": "governance_patch",
+        "review_key": "consistency:query_route:F0518DBA.TDPROC_FACT",
+        "review_type": "consistency_finding",
+        "reviewer_notes": "",
+        "scope": "file",
+        "status": "pending_governance",
+        "updated_at": "2026-03-22T10:18:53Z"
+      },
+      {
+        "created_at": "2026-03-22T05:12:58Z",
+        "decision_id": "rvw_41bdbcbc7a14",
+        "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
+        "override_key": "route:TDPROC_FACT",
+        "override_value": "ANALYTICS_DENTAL_DDZ.T_DNT_CLM",
         "recommendation_label": "Route to ANALYTICS_DENTAL_DDZ.T_DNT_CLM_CHRG",
         "resolution_type": "governance_patch",
         "review_key": "consistency:query_route:F0518DBA.TDPROC_FACT",
@@ -104,11 +104,11 @@
         "reviewer_notes": "",
         "scope": "global",
         "status": "pending_governance",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
-        "decision_id": "rvw_e6738d53f4f1",
+        "decision_id": "rvw_67e098eb6a84",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "optimization:dbx_projection_pruning",
         "override_value": "{\"category\": \"projection_pruning\", \"confidence\": 0.75, \"finding_id\": \"dbx_projection_pruning\", \"issue\": \"The query selects multiple columns that may not be necessary for the final output.\", \"recommendation\": \"Review the SELECT clause to ensure only necessary columns are included to reduce data transfer and processing time.\", \"severity\": \"medium\", \"source\": \"llm\"}",
@@ -118,8 +118,8 @@
         "review_type": "dbx_optimization",
         "reviewer_notes": "",
         "scope": "file",
-        "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "status": "pending_governance",
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
@@ -134,11 +134,41 @@
         "reviewer_notes": "",
         "scope": "global",
         "status": "pending_governance",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
+      },
+      {
+        "created_at": "2026-03-22T10:18:53Z",
+        "decision_id": "rvw_40a308ace25a",
+        "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
+        "override_key": "",
+        "override_value": "",
+        "recommendation_label": "Try mbr_multpurp_3_txt (AI)",
+        "resolution_type": "runtime_override",
+        "review_key": "gap:1:C.CUST_DNT_KEY_NUM",
+        "review_type": "gap",
+        "reviewer_notes": "This is the strongest currently surfaced candidate from the workbook-backed mapping set. Confidence: 0.66. Source: llm.",
+        "scope": "file",
+        "status": "accepted",
+        "updated_at": "2026-03-22T10:18:53Z"
+      },
+      {
+        "created_at": "2026-03-22T10:18:53Z",
+        "decision_id": "rvw_19fc22a8edb6",
+        "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
+        "override_key": "",
+        "override_value": "",
+        "recommendation_label": "Try mbr_multpurp_1_txt (AI)",
+        "resolution_type": "runtime_override",
+        "review_key": "gap:2:C.CLMNT_KEY_ID",
+        "review_type": "gap",
+        "reviewer_notes": "This is the strongest currently surfaced candidate from the workbook-backed mapping set. Confidence: 0.66. Source: llm.",
+        "scope": "file",
+        "status": "accepted",
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
-        "decision_id": "rvw_e8bb8285bbf1",
+        "decision_id": "rvw_d7e730269a5c",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "C.EMPE_KEY_NUM",
         "override_value": "ucs_customer_number",
@@ -148,8 +178,8 @@
         "review_type": "gap",
         "reviewer_notes": "",
         "scope": "file",
-        "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "status": "pending_governance",
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
@@ -164,11 +194,11 @@
         "reviewer_notes": "",
         "scope": "global",
         "status": "pending_governance",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
-        "decision_id": "rvw_c8265588244d",
+        "decision_id": "rvw_b27032b747d9",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "C.CLMNT_KEY_ID",
         "override_value": "T_GRP_MBR.mbr_multpurp_1_txt",
@@ -178,8 +208,8 @@
         "review_type": "gap",
         "reviewer_notes": "",
         "scope": "file",
-        "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "status": "pending_governance",
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
@@ -194,11 +224,26 @@
         "reviewer_notes": "",
         "scope": "global",
         "status": "pending_governance",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
+      },
+      {
+        "created_at": "2026-03-22T10:18:53Z",
+        "decision_id": "rvw_208fb9887da8",
+        "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
+        "override_key": "",
+        "override_value": "",
+        "recommendation_label": "Try ALT_ADR_CNTRY_CD (AI)",
+        "resolution_type": "runtime_override",
+        "review_key": "gap:3:CU.CUST_KEY_ID",
+        "review_type": "gap",
+        "reviewer_notes": "This is the strongest currently surfaced candidate from the workbook-backed mapping set. Confidence: 0.66. Source: llm.",
+        "scope": "file",
+        "status": "accepted",
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
-        "decision_id": "rvw_86864ac66ace",
+        "decision_id": "rvw_f64a453ad769",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "F.CLMNT_KEY_ID",
         "override_value": "CLM_PTNT_REL_CD",
@@ -208,8 +253,8 @@
         "review_type": "gap",
         "reviewer_notes": "",
         "scope": "file",
-        "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "status": "pending_governance",
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
@@ -224,22 +269,37 @@
         "reviewer_notes": "",
         "scope": "global",
         "status": "pending_governance",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
       },
       {
         "created_at": "2026-03-22T05:12:58Z",
         "decision_id": "rvw_1532c30705a7",
         "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
         "override_key": "route:TDCLMNT_INFO",
-        "override_value": "ANALYTICS_DENTAL_DDZ.t_dental_claim_party",
-        "recommendation_label": "Route to ANALYTICS_DENTAL_DDZ.t_dental_claim_party",
+        "override_value": "analytics_uis_cdz.T_GRP_MBR",
+        "recommendation_label": "Route to analytics_uis_cdz.T_GRP_MBR",
         "resolution_type": "runtime_override",
         "review_key": "route:F0518DBA.TDCLMNT_INFO",
         "review_type": "multi_target_route",
-        "reviewer_notes": "",
+        "reviewer_notes": "Use analytics_uis_cdz.T_GRP_MBR for this file.",
         "scope": "file",
         "status": "accepted",
-        "updated_at": "2026-03-22T05:12:58Z"
+        "updated_at": "2026-03-22T10:18:53Z"
+      },
+      {
+        "created_at": "2026-03-22T10:18:53Z",
+        "decision_id": "rvw_16ab0bb77c1a",
+        "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
+        "override_key": "route:TDPROC_FACT",
+        "override_value": "ANALYTICS_DENTAL_DDZ.T_DNT_CLM",
+        "recommendation_label": "Route to ANALYTICS_DENTAL_DDZ.T_DNT_CLM",
+        "resolution_type": "runtime_override",
+        "review_key": "route:F0518DBA.TDPROC_FACT",
+        "review_type": "multi_target_route",
+        "reviewer_notes": "Use ANALYTICS_DENTAL_DDZ.T_DNT_CLM for this file.",
+        "scope": "file",
+        "status": "accepted",
+        "updated_at": "2026-03-22T10:18:53Z"
       }
     ]
   },

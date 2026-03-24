@@ -243,6 +243,7 @@ class QueryDossier:
     statement_sql: str
     physical_tables: List[QueryTableRef] = field(default_factory=list)
     ctes: List[CTEInfo] = field(default_factory=list)
+    final_select_dependencies: List[str] = field(default_factory=list)
     columns: List[QueryColumnRef] = field(default_factory=list)
     joins: List[QueryJoin] = field(default_factory=list)
     predicates: List[str] = field(default_factory=list)

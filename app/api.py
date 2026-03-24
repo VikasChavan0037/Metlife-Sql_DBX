@@ -4,6 +4,7 @@ FastAPI backend for the compiler-first SQL migration workflow.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sys
@@ -28,6 +29,7 @@ from core.contracts import GapItem, OverridePatch, RationalizationEntry, make_ru
 from core.agent_runtime import AgentRuntime
 from core.agents.critic import CriticAgent
 from core.agents.dbx_optimization import DbxOptimizationAgent
+from core.agents.cte_lineage import CteLineageAgent
 from core.agents.fragment_rewrite import FragmentRewriteAgent
 from core.agents.mapping_recommendation import MappingRecommendationAgent
 from core.agents.pattern_discovery import PatternDiscoveryAgent
@@ -39,6 +41,20 @@ from core.run_trace_store import RunTraceStore
 from core.review_deltas import build_sql_delta_summary
 from core.review_store import ReviewStore
 from core.mock_tester import compare_results, execute_sql_on_mock, generate_mock_data
+from core.presentation import (
+    build_cte_lineage_summary,
+    build_conversion_explanation,
+    build_mapping_trace_summary,
+    build_primary_review_surface,
+    build_query_summary,
+    build_rationalization_markdown,
+    build_review_queue_summary,
+    build_scenario_narrative,
+    build_score_explanation,
+    build_traceability_report,
+    build_validation_gate_summary,
+    build_validation_summary,
+)
 from core.quality import execution_parity_from_checks, score_conversion
 from core.semantic_retrieval import build_semantic_retriever
 from core.review_workflow import build_consistency_findings, build_dbx_optimization_reviews, build_multi_target_reviews, build_review_queue, build_scenario_plan
@@ -56,6 +72,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+logger = logging.getLogger("sqlmigrate")
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
 kb = KnowledgeBase()
 kb_stats = {}
 uploaded_sqls = {}
@@ -67,6 +87,7 @@ jobs = {}
 model_config = {"model": "gpt-4o", "temperature": 0.1}
 agent_config = {
     "pattern_discovery": {"enabled": True, "model": "gpt-4o", "temperature": 0.1, "max_recommendations": 6, "max_retries": 2},
+    "cte_lineage": {"enabled": True, "model": "gpt-4o", "temperature": 0.1, "max_retries": 2},
     "mapping_recommendation": {"enabled": True, "model": "gpt-4o", "temperature": 0.1, "max_recommendations": 12, "max_retries": 2},
     "critic": {"enabled": True, "model": "gpt-4o", "temperature": 0.1, "max_findings": 8, "max_retries": 2},
     "dbx_optimization": {"enabled": True, "model": "gpt-4o", "temperature": 0.1, "max_findings": 8, "max_retries": 2},
@@ -74,13 +95,22 @@ agent_config = {
     "test_triage": {"enabled": True, "model": "gpt-4o", "temperature": 0.1, "max_retries": 2},
     "fragment_rewrite": {"enabled": False, "model": "gpt-4.1", "temperature": 0.1, "max_fragments": 4, "max_retries": 2, "apply_rewrites": False, "min_confidence": 0.78},
 }
+straight_mapping_autopilot = {
+    "enabled": True,
+    "allowed_types": {
+        "route_override": 0.9,
+        "column_override": 0.8,
+        "derived_expression": 0.84,
+        "unsupported_field": 0.8,
+    },
+}
 review_resolution_types = [
-    {"value": "runtime_override", "label": "Runtime override", "description": "Use a file-scoped or published override during recompilation."},
-    {"value": "governance_patch", "label": "Governance patch", "description": "Persist as a governed candidate or published reusable rule."},
-    {"value": "unsupported_field", "label": "Unsupported field", "description": "Persist that no valid USDH target exists yet; keep surfaced as an explicit gap."},
-    {"value": "optimization_advisory", "label": "Optimization advisory", "description": "Persist Databricks optimization review decisions without changing compiled SQL."},
-    {"value": "manual_review_note", "label": "Manual review note", "description": "Persist reviewer rationale without changing compiled SQL."},
-    {"value": "reject_recommendation", "label": "Reject recommendation", "description": "Persist that the surfaced recommendation was reviewed and rejected."},
+    {"value": "runtime_override", "label": "Apply to this file", "description": "Use this reviewed answer only for the current file and regenerate the SQL."},
+    {"value": "governance_patch", "label": "Submit reusable rule", "description": "Create a governance candidate that can later become a reusable published rule."},
+    {"value": "unsupported_field", "label": "Mark unsupported", "description": "Record that there is no valid target yet and compile a safe placeholder such as NULL."},
+    {"value": "optimization_advisory", "label": "Keep as tuning note", "description": "Persist a Databricks tuning note without changing the compiled SQL."},
+    {"value": "manual_review_note", "label": "Record review note", "description": "Keep reviewer rationale or follow-up notes without changing the compiled SQL."},
+    {"value": "reject_recommendation", "label": "Reject recommendation", "description": "Record that the surfaced recommendation was reviewed and should not be applied."},
 ]
 
 
@@ -640,6 +670,17 @@ def _mapping_agent() -> MappingRecommendationAgent:
     return MappingRecommendationAgent(runtime, max_items=config.get("max_recommendations", 12))
 
 
+def _cte_lineage_agent() -> CteLineageAgent:
+    config = agent_config["cte_lineage"]
+    runtime = AgentRuntime(
+        model=config["model"],
+        temperature=config["temperature"],
+        enabled=config["enabled"],
+        max_retries=config.get("max_retries", 2),
+    )
+    return CteLineageAgent(runtime)
+
+
 def _critic_agent() -> CriticAgent:
     config = agent_config["critic"]
     runtime = AgentRuntime(
@@ -777,9 +818,18 @@ def run_discovery(filename: str):
 
 
 @app.post("/api/convert/{filename}")
-def run_conversion(filename: str):
+def run_conversion(filename: str, auto_validate: bool = True):
     try:
-        return _convert_file(filename)
+        conversion_payload = _convert_file(filename)
+        if not auto_validate:
+            return conversion_payload
+        test_payload = _test_file(filename)
+        return {
+            "filename": filename,
+            "result": conversion_results.get(filename, conversion_payload.get("result")),
+            "test": test_payload.get("test"),
+            "report": reports.get(filename, test_payload.get("report") or conversion_payload.get("report")),
+        }
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
     except Exception as exc:
@@ -1143,23 +1193,55 @@ def _record_stage_trace(stage: str, filename: str, payload: dict):
     })
 
 
+def _run_log_entry(stage: str, status: str, message: str, detail_level: str = "info") -> dict:
+    return {
+        "stage": stage,
+        "status": status,
+        "message": message,
+        "timestamp": utc_timestamp(),
+        "detail_level": detail_level,
+    }
+
+
+def _append_run_log(run_log: list[dict], stage: str, status: str, message: str, detail_level: str = "info") -> None:
+    entry = _run_log_entry(stage, status, message, detail_level)
+    run_log.append(entry)
+    log_fn = logger.warning if status == "warn" else logger.error if status == "error" else logger.info
+    log_fn("%s [%s] %s", stage, status, message)
+
+
 def _discover_file(filename: str):
+    run_log = []
+    _append_run_log(run_log, "discovery", "running", f"Starting discovery for {filename}.")
     sql_text = _require_uploaded_sql(filename)
+    _append_run_log(run_log, "discovery", "running", "Parsing SQL into the canonical query dossier.")
     dossier = build_query_dossier(sql_text, filename=filename)
     dossier.coverage = check_mapping_coverage(dossier, kb)
     serialized = serialize_dossier(dossier)
     serialized["coverage"] = dossier.coverage
     effective_overrides = _active_review_overrides(filename)
+    _append_run_log(run_log, "discovery", "running", "Resolving review state, multi-target routes, and consistency findings.")
     serialized["active_overrides"] = effective_overrides
     serialized["review_decisions"] = review_store.list_decisions(filename)
     serialized["multi_target_reviews"] = build_multi_target_reviews(serialized, kb, effective_overrides)
     serialized["consistency_findings"] = build_consistency_findings(serialized, kb, [], serialized["multi_target_reviews"])
     retriever = _semantic_retriever()
+    _append_run_log(run_log, "discovery", "running", "Running pattern discovery against deterministic and retrieved evidence.")
     pattern_recommendations, pattern_run, retrieval_hits = _pattern_agent().analyze(serialized, kb, retriever=retriever)
     serialized["llm_pattern_recommendations"] = pattern_recommendations
     serialized["retrieval_traces"] = {"pattern_discovery": retrieval_hits}
     serialized["agent_runs"] = [pattern_run]
+    _append_run_log(run_log, "discovery", "running", "Interpreting semantic CTE flow on top of deterministic lineage.")
+    semantic_lineage, cte_lineage_run, cte_lineage_hits = _cte_lineage_agent().analyze(serialized, retriever=retriever)
+    serialized["semantic_cte_lineage"] = semantic_lineage
+    serialized["retrieval_traces"]["cte_lineage"] = cte_lineage_hits
+    serialized["agent_runs"].append(cte_lineage_run)
     serialized["scenario_plan"] = build_scenario_plan(serialized, [], [], serialized["multi_target_reviews"])
+    serialized["query_summary"] = build_query_summary(serialized, serialized["multi_target_reviews"], serialized["consistency_findings"])
+    serialized["cte_lineage_summary"] = build_cte_lineage_summary(serialized)
+    serialized["scenario_plan"]["narrative"] = build_scenario_narrative(serialized["scenario_plan"], serialized, {})
+    serialized["run_log"] = run_log
+    _append_run_log(run_log, "discovery", "completed", "Discovery dossier is ready for review and conversion.")
     discovery_results[filename] = serialized
     _record_stage_trace("discovery", filename, serialized)
     return {"filename": filename, "discovery": serialized}
@@ -1196,6 +1278,196 @@ def _merge_mapping_recommendations_into_review_queue(review_queue: list[dict], m
             })
             existing_signatures.add(signature)
         item["recommendations"] = recommendations
+
+
+def _override_key_for_recommendation(review_item: dict, recommendation_type: str) -> str:
+    for recommendation in review_item.get("recommendations", []) or []:
+        action_type = str(recommendation.get("action_type", "")).strip()
+        override_key = str(recommendation.get("override_key", "")).strip()
+        if not override_key:
+            continue
+        if action_type == recommendation_type:
+            return override_key
+    for recommendation in review_item.get("recommendations", []) or []:
+        override_key = str(recommendation.get("override_key", "")).strip()
+        if override_key:
+            return override_key
+    return str(review_item.get("override_key", "")).strip()
+
+
+def _filter_mapping_recommendations_for_review_queue(review_queue: list[dict], mapping_recommendations: list[dict]) -> list[dict]:
+    review_keys = {str(item.get("review_key", "")).strip() for item in review_queue or []}
+    return [
+        dict(item)
+        for item in mapping_recommendations or []
+        if str(item.get("review_key", "")).strip() in review_keys
+    ]
+
+
+def _derive_straight_mapping_autopilot(
+    review_queue: list[dict],
+    mapping_recommendations: list[dict],
+    active_overrides: dict,
+    route_resolutions: list[dict],
+) -> dict:
+    if not straight_mapping_autopilot.get("enabled"):
+        return {"overrides": {}, "applied": []}
+
+    thresholds = straight_mapping_autopilot.get("allowed_types", {})
+    review_by_key = {
+        str(item.get("review_key", "")).strip(): item
+        for item in review_queue or []
+        if str(item.get("review_key", "")).strip()
+    }
+    routed_targets = {
+        str(item.get("source_table", "")).split(".")[-1].upper(): str(item.get("resolved_target", "")).strip()
+        for item in route_resolutions or []
+        if str(item.get("source_table", "")).strip() and str(item.get("resolved_target", "")).strip()
+    }
+    grouped: dict[str, list[dict]] = {}
+    for item in mapping_recommendations or []:
+        review_key = str(item.get("review_key", "")).strip()
+        if review_key:
+            grouped.setdefault(review_key, []).append(item)
+
+    overrides: dict[str, str] = {}
+    applied: list[dict] = []
+
+    def _can_auto_apply_route(override_key: str, override_value: str, review_item: dict) -> bool:
+        source_table = override_key.split(":")[-1].split(".")[-1].upper()
+        current_route = routed_targets.get(source_table)
+        review_active_target = str(review_item.get("active_target", "")).strip()
+        if current_route and current_route.upper() != override_value.upper():
+            return False
+        if review_active_target and review_active_target.upper() != override_value.upper():
+            return False
+        return True
+
+    for review_key, review_item in review_by_key.items():
+        default_resolution_type = str(review_item.get("default_resolution_type", "")).strip()
+        default_override_key = str(review_item.get("default_override_key", "")).strip()
+        default_override_value = str(review_item.get("default_override_value", "")).strip()
+        canonical_type = default_resolution_type
+        if default_resolution_type == "runtime_override":
+            canonical_type = "route_override" if str(review_item.get("review_type", "")).strip().lower() == "multi_target_route" else "column_override"
+        if (
+            review_item.get("default_auto_applicable")
+            and canonical_type in thresholds
+            and default_override_key
+            and default_override_value
+            and default_override_key not in active_overrides
+            and default_override_key not in overrides
+            and (canonical_type != "unsupported_field" or default_override_value.upper() == "NULL")
+            and (canonical_type != "route_override" or _can_auto_apply_route(default_override_key, default_override_value, review_item))
+        ):
+            chosen = {
+                "review_key": review_key,
+                "review_type": review_item.get("review_type", ""),
+                "recommendation_type": canonical_type,
+                "override_key": default_override_key,
+                "override_value": default_override_value,
+                "confidence": float(review_item.get("default_confidence", review_item.get("confidence", 0.88)) or 0.0),
+                "candidate_label": review_item.get("title", ""),
+                "why": review_item.get("summary", ""),
+                "source": review_item.get("source", "deterministic_compiler"),
+            }
+            overrides[chosen["override_key"]] = chosen["override_value"]
+            applied.append({
+                "review_key": review_key,
+                "review_type": chosen["review_type"],
+                "recommendation_type": chosen["recommendation_type"],
+                "override_key": chosen["override_key"],
+                "override_value": chosen["override_value"],
+                "label": chosen["candidate_label"] or chosen["override_value"],
+                "confidence": chosen["confidence"],
+                "source": chosen["source"],
+                "why": chosen["why"],
+            })
+            continue
+
+    for review_key, items in grouped.items():
+        review_item = review_by_key.get(review_key)
+        if not review_item:
+            continue
+        if any(item.get("review_key") == review_key for item in applied):
+            continue
+        eligible = []
+        for item in items:
+            recommendation_type = str(item.get("recommendation_type", "")).strip()
+            if recommendation_type not in thresholds:
+                continue
+            if not item.get("file_only_ok", False):
+                continue
+            confidence = float(item.get("confidence", 0.0) or 0.0)
+            if confidence < float(thresholds.get(recommendation_type, 1.0)):
+                continue
+            override_key = _override_key_for_recommendation(review_item, recommendation_type)
+            override_value = str(item.get("candidate_value", "")).strip()
+            if not override_key or not override_value:
+                continue
+            if override_key in active_overrides or override_key in overrides:
+                continue
+            if recommendation_type == "unsupported_field" and override_value.upper() != "NULL":
+                continue
+            if recommendation_type == "route_override" and not _can_auto_apply_route(override_key, override_value, review_item):
+                continue
+            eligible.append({
+                "review_key": review_key,
+                "recommendation_type": recommendation_type,
+                "override_key": override_key,
+                "override_value": override_value,
+                "confidence": confidence,
+                "candidate_label": item.get("candidate_label", ""),
+                "why": item.get("why", ""),
+                "source": item.get("source", "agent"),
+                "review_type": review_item.get("review_type", ""),
+            })
+        if not eligible:
+            continue
+        unique_choices = {(item["override_key"], item["override_value"]) for item in eligible}
+        if len(unique_choices) != 1:
+            continue
+        chosen = max(
+            eligible,
+            key=lambda item: (item["confidence"], 1 if item["recommendation_type"] == "unsupported_field" else 0),
+        )
+        overrides[chosen["override_key"]] = chosen["override_value"]
+        applied.append({
+            "review_key": review_key,
+            "review_type": chosen["review_type"],
+            "recommendation_type": chosen["recommendation_type"],
+            "override_key": chosen["override_key"],
+            "override_value": chosen["override_value"],
+            "label": chosen["candidate_label"] or chosen["override_value"],
+            "confidence": chosen["confidence"],
+            "source": chosen["source"],
+            "why": chosen["why"],
+        })
+
+    return {"overrides": overrides, "applied": applied}
+
+
+def _score_result_from_conversion(discovery: dict, result: dict, syntax_validation: dict, schema_validation: dict):
+    quality_score = score_conversion(
+        syntax_valid=syntax_validation["valid"],
+        schema_valid=schema_validation["valid"],
+        coverage_pct=discovery.get("coverage", {}).get("coverage_pct", 0.0),
+        detected_pattern_count=len(discovery.get("detected_patterns", [])),
+        unresolved_blocking_patterns=len([gap for gap in result.get("gap_items", []) if gap.get("blocking")]),
+        gaps=[_to_gap(gap) for gap in result.get("gap_items", [])],
+        rationalization_entries=[_to_rationalization(entry) for entry in result.get("rationalization_entries", [])],
+        expected_rationalizations=max(discovery.get("coverage", {}).get("mapped", 0) + len(discovery.get("detected_patterns", [])), 1),
+        execution_parity=0.0,
+    )
+    return {
+        "schema_table_column": quality_score.schema_table_column,
+        "business_rules": quality_score.business_rules,
+        "synthetic_execution": quality_score.synthetic_execution,
+        "gap_recall": quality_score.gap_recall,
+        "rationalization": quality_score.rationalization,
+        "total_score": quality_score.total_score,
+        "review_ready": quality_score.review_ready,
+    }
 
 
 def _preview_fragment_rewrite_application(
@@ -1281,6 +1553,8 @@ def _convert_file(filename: str):
     discovery = discovery_results.get(filename)
     if not discovery:
         discovery = _discover_file(filename)["discovery"]
+    run_log = list(discovery.get("run_log", []))
+    _append_run_log(run_log, "conversion", "running", f"Starting compiler conversion for {filename}.")
     previous_result = conversion_results.get(filename)
     previous_report = reports.get(filename)
 
@@ -1288,13 +1562,56 @@ def _convert_file(filename: str):
     active_overrides = _active_review_overrides(filename)
     file_overrides = _effective_overrides(filename)
     retriever = _semantic_retriever()
+    _append_run_log(run_log, "conversion", "running", "Applying deterministic compiler rules and effective review patches.")
     result = engine.translate(sql_text, kb, overrides=file_overrides, discovery=discovery)
-    result["effective_overrides"] = active_overrides
+    initial_effective_overrides = dict(active_overrides)
+    result["persisted_review_overrides"] = dict(active_overrides)
+    result["effective_overrides"] = dict(initial_effective_overrides)
     result["review_decisions"] = review_store.list_decisions(filename)
     result["effective_patches"] = [to_dict(patch) for patch in review_store.get_effective_patches(filename)]
-    result["multi_target_reviews"] = build_multi_target_reviews(discovery, kb, active_overrides, result.get("route_resolutions"))
+    result["multi_target_reviews"] = build_multi_target_reviews(discovery, kb, initial_effective_overrides, result.get("route_resolutions"))
     result["consistency_findings"] = build_consistency_findings(discovery, kb, result.get("gap_items", []), result["multi_target_reviews"])
     result["review_queue"] = build_review_queue(discovery, result.get("gap_items", []), result["multi_target_reviews"], result["consistency_findings"])
+    baseline_syntax_validation = validate_syntax(result["converted_sql"])
+    baseline_schema_validation = validate_schema(result["converted_sql"], kb)
+    baseline_quality_score = _score_result_from_conversion(discovery, result, baseline_syntax_validation, baseline_schema_validation)
+    baseline_gap_count = len(result.get("gap_items", []) or [])
+    baseline_review_queue_count = len(result.get("review_queue", []) or [])
+
+    _append_run_log(run_log, "conversion", "running", "Reviewing high-confidence mapping recommendations for safe first-pass application.")
+    initial_mapping_recommendations, mapping_run, mapping_retrieval = _mapping_agent().analyze(discovery, result, kb, retriever=retriever)
+    autopilot = _derive_straight_mapping_autopilot(
+        result["review_queue"],
+        initial_mapping_recommendations,
+        initial_effective_overrides,
+        result.get("route_resolutions", []),
+    )
+    auto_applied_overrides = autopilot["overrides"]
+    auto_applied_recommendations = autopilot["applied"]
+    effective_run_overrides = {**initial_effective_overrides, **auto_applied_overrides}
+    if auto_applied_overrides:
+        _append_run_log(
+            run_log,
+            "conversion",
+            "running",
+            f"Applied {len(auto_applied_overrides)} straightforward mapping decision(s) before final scoring.",
+        )
+        result = engine.translate(sql_text, kb, overrides={**file_overrides, **auto_applied_overrides}, discovery=discovery)
+
+    result["persisted_review_overrides"] = dict(active_overrides)
+    result["effective_overrides"] = dict(effective_run_overrides)
+    result["effective_conversion_overrides"] = dict(effective_run_overrides)
+    result["auto_applied_overrides"] = dict(auto_applied_overrides)
+    result["auto_applied_recommendations"] = list(auto_applied_recommendations)
+    result["review_decisions"] = review_store.list_decisions(filename)
+    result["effective_patches"] = [to_dict(patch) for patch in review_store.get_effective_patches(filename)]
+    result["multi_target_reviews"] = build_multi_target_reviews(discovery, kb, effective_run_overrides, result.get("route_resolutions"))
+    result["consistency_findings"] = build_consistency_findings(discovery, kb, result.get("gap_items", []), result["multi_target_reviews"])
+    result["review_queue"] = build_review_queue(discovery, result.get("gap_items", []), result["multi_target_reviews"], result["consistency_findings"])
+    result["mapping_recommendations"] = _filter_mapping_recommendations_for_review_queue(result["review_queue"], initial_mapping_recommendations)
+    _merge_mapping_recommendations_into_review_queue(result["review_queue"], result["mapping_recommendations"])
+
+    _append_run_log(run_log, "conversion", "running", "Building scenario plan and bounded fragment rewrite suggestions.")
     deterministic_scenario_plan = build_scenario_plan(discovery, result.get("rationalization_entries", []), result.get("gap_items", []), result["multi_target_reviews"])
     scenario_specs, scenario_run, scenario_retrieval = _scenario_spec_agent().analyze(
         discovery,
@@ -1304,6 +1621,7 @@ def _convert_file(filename: str):
         retriever=retriever,
     )
     result["scenario_plan"] = _merge_scenario_plan_with_agent(deterministic_scenario_plan, scenario_specs)
+    result["scenario_plan"]["narrative"] = build_scenario_narrative(result["scenario_plan"], discovery, result)
 
     fragment_rewrite_results, fragment_run, fragment_retrieval = _fragment_agent().analyze(sql_text, discovery, result, kb, retriever=retriever)
     result["fragment_rewrite_results"] = fragment_rewrite_results
@@ -1313,7 +1631,7 @@ def _convert_file(filename: str):
         discovery=discovery,
         conversion_result=result,
         engine=engine,
-        file_overrides=file_overrides,
+        file_overrides={**file_overrides, **auto_applied_overrides},
     )
     if (
         agent_config["fragment_rewrite"].get("apply_rewrites")
@@ -1329,55 +1647,62 @@ def _convert_file(filename: str):
         result["fragment_rewrite_applied"] = False
         result["fragment_rewrite_results"] = fragment_rewrite_results
 
-    syntax_validation = validate_syntax(result["converted_sql"])
-    schema_validation = validate_schema(result["converted_sql"], kb)
-    quality_score = score_conversion(
-        syntax_valid=syntax_validation["valid"],
-        schema_valid=schema_validation["valid"],
-        coverage_pct=discovery.get("coverage", {}).get("coverage_pct", 0.0),
-        detected_pattern_count=len(discovery.get("detected_patterns", [])),
-        unresolved_blocking_patterns=len([gap for gap in result.get("gap_items", []) if gap.get("blocking")]),
-        gaps=[_to_gap(gap) for gap in result.get("gap_items", [])],
-        rationalization_entries=[_to_rationalization(entry) for entry in result.get("rationalization_entries", [])],
-        expected_rationalizations=max(discovery.get("coverage", {}).get("mapped", 0) + len(discovery.get("detected_patterns", [])), 1),
-        execution_parity=0.0,
-    )
-    result["quality_score"] = {
-        "schema_table_column": quality_score.schema_table_column,
-        "business_rules": quality_score.business_rules,
-        "synthetic_execution": quality_score.synthetic_execution,
-        "gap_recall": quality_score.gap_recall,
-        "rationalization": quality_score.rationalization,
-        "total_score": quality_score.total_score,
-        "review_ready": quality_score.review_ready,
-    }
-    result["run_metadata"]["benchmark_score"] = quality_score.total_score
-    result["run_metadata"]["final_gap_count"] = len(result.get("gap_items", []))
-    result["effective_overrides"] = active_overrides
+    result["persisted_review_overrides"] = dict(active_overrides)
+    result["effective_overrides"] = dict(effective_run_overrides)
+    result["effective_conversion_overrides"] = dict(effective_run_overrides)
+    result["auto_applied_overrides"] = dict(auto_applied_overrides)
+    result["auto_applied_recommendations"] = list(auto_applied_recommendations)
     result["review_decisions"] = review_store.list_decisions(filename)
     result["effective_patches"] = [to_dict(patch) for patch in review_store.get_effective_patches(filename)]
-    result["multi_target_reviews"] = build_multi_target_reviews(discovery, kb, active_overrides, result.get("route_resolutions"))
+    result["multi_target_reviews"] = build_multi_target_reviews(discovery, kb, effective_run_overrides, result.get("route_resolutions"))
     result["consistency_findings"] = build_consistency_findings(discovery, kb, result.get("gap_items", []), result["multi_target_reviews"])
     result["review_queue"] = build_review_queue(discovery, result.get("gap_items", []), result["multi_target_reviews"], result["consistency_findings"])
-    mapping_recommendations, mapping_run, mapping_retrieval = _mapping_agent().analyze(discovery, result, kb, retriever=retriever)
-    result["mapping_recommendations"] = mapping_recommendations
-    _merge_mapping_recommendations_into_review_queue(result["review_queue"], mapping_recommendations)
+    result["mapping_recommendations"] = _filter_mapping_recommendations_for_review_queue(result["review_queue"], initial_mapping_recommendations)
+    _merge_mapping_recommendations_into_review_queue(result["review_queue"], result["mapping_recommendations"])
+
+    syntax_validation = validate_syntax(result["converted_sql"])
+    schema_validation = validate_schema(result["converted_sql"], kb)
+    _append_run_log(run_log, "conversion", "running", "Validating converted Databricks SQL and scoring review readiness.")
+    result["quality_score"] = _score_result_from_conversion(discovery, result, syntax_validation, schema_validation)
+    result["run_metadata"]["benchmark_score"] = result["quality_score"]["total_score"]
+    result["run_metadata"]["final_gap_count"] = len(result.get("gap_items", []))
+    result["persisted_review_overrides"] = dict(active_overrides)
+    result["effective_overrides"] = dict(effective_run_overrides)
+    result["effective_conversion_overrides"] = dict(effective_run_overrides)
+    result["auto_applied_overrides"] = dict(auto_applied_overrides)
+    result["auto_applied_recommendations"] = list(auto_applied_recommendations)
+    result["review_decisions"] = review_store.list_decisions(filename)
+    result["effective_patches"] = [to_dict(patch) for patch in review_store.get_effective_patches(filename)]
+    result["multi_target_reviews"] = build_multi_target_reviews(discovery, kb, effective_run_overrides, result.get("route_resolutions"))
+    result["consistency_findings"] = build_consistency_findings(discovery, kb, result.get("gap_items", []), result["multi_target_reviews"])
+    result["review_queue"] = build_review_queue(discovery, result.get("gap_items", []), result["multi_target_reviews"], result["consistency_findings"])
+    result["mapping_recommendations"] = _filter_mapping_recommendations_for_review_queue(result["review_queue"], initial_mapping_recommendations)
+    _merge_mapping_recommendations_into_review_queue(result["review_queue"], result["mapping_recommendations"])
     deterministic_scenario_plan = build_scenario_plan(discovery, result.get("rationalization_entries", []), result.get("gap_items", []), result["multi_target_reviews"])
-    scenario_specs, scenario_run, scenario_retrieval = _scenario_spec_agent().analyze(
-        discovery,
-        result,
-        deterministic_scenario_plan,
-        kb,
-        retriever=retriever,
-    )
     result["scenario_plan"] = _merge_scenario_plan_with_agent(deterministic_scenario_plan, scenario_specs)
+    result["scenario_plan"]["narrative"] = build_scenario_narrative(result["scenario_plan"], discovery, result)
     critic_findings, critic_run, critic_retrieval = _critic_agent().analyze(sql_text, discovery, result, kb, retriever=retriever)
     result["critic_findings"] = critic_findings
+    _append_run_log(run_log, "conversion", "running", "Running critic and Databricks tuning analysis.")
     result["decision_impact_summary"] = build_decision_impact_summary(
         filename=filename,
         conversion_result=result,
         review_decisions=result.get("review_decisions", []),
     )
+    result["first_pass_metrics"] = {
+        "auto_applied_count": len(auto_applied_recommendations),
+        "auto_applied_keys": [item.get("override_key", "") for item in auto_applied_recommendations],
+        "baseline_score": float(baseline_quality_score.get("total_score", 0.0) or 0.0),
+        "final_score": float(result["quality_score"].get("total_score", 0.0) or 0.0),
+        "first_pass_score_delta": round(float(result["quality_score"].get("total_score", 0.0) or 0.0) - float(baseline_quality_score.get("total_score", 0.0) or 0.0), 2),
+        "baseline_gap_count": baseline_gap_count,
+        "final_gap_count": len(result.get("gap_items", []) or []),
+        "first_pass_gap_delta": baseline_gap_count - len(result.get("gap_items", []) or []),
+        "baseline_review_queue_count": baseline_review_queue_count,
+        "final_review_queue_count": len(result.get("review_queue", []) or []),
+        "remaining_manual_review_count": len(result.get("review_queue", []) or []),
+    }
+    _refresh_reviewer_surfaces(filename, discovery, result)
 
     diff_report = generate_diff_report(
         sql_text,
@@ -1408,7 +1733,39 @@ def _convert_file(filename: str):
     }
     result["agent_runs"] = list(discovery.get("agent_runs", [])) + [mapping_run, fragment_run, scenario_run, critic_run, dbx_optimization_run]
     result["review_delta_summary"] = build_sql_delta_summary(previous_result, result, previous_report, None)
+    result["mapping_trace_summary"] = build_mapping_trace_summary(
+        result.get("rationalization_entries", []),
+        result.get("review_decisions", []),
+    )
+    result["conversion_explanation"] = build_conversion_explanation(
+        filename,
+        discovery,
+        result,
+        result["mapping_trace_summary"],
+    )
+    result["rationalization_markdown"] = build_rationalization_markdown(
+        filename,
+        discovery,
+        result,
+        result["mapping_trace_summary"],
+    )
+    result["query_summary"] = build_query_summary(discovery, result.get("multi_target_reviews", []), result.get("consistency_findings", []))
+    result["cte_lineage_summary"] = build_cte_lineage_summary(discovery)
+    result["score_explanation"] = build_score_explanation(
+        result.get("quality_score"),
+        result.get("first_pass_metrics"),
+        result.get("query_summary", {}).get("coverage_pct", 0.0),
+        len(result.get("review_queue", []) or []),
+        len(result.get("gap_items", []) or []),
+    )
+    result["review_queue_summary"] = build_review_queue_summary(
+        result.get("review_queue"),
+        result.get("multi_target_reviews"),
+        result.get("review_decisions"),
+    )
+    result["run_log"] = run_log
 
+    _append_run_log(run_log, "conversion", "completed", "Compiler output, validation-aware conflicts, and traceability are ready.")
     report = generate_rationalization_report(
         filename=filename,
         original_sql=sql_text,
@@ -1437,8 +1794,36 @@ def _convert_file(filename: str):
         review_delta_summary=result.get("review_delta_summary"),
         effective_patches=result.get("effective_patches"),
         dbx_optimization_findings=result.get("dbx_optimization_findings"),
+        route_resolutions=result.get("route_resolutions"),
+        run_log=result.get("run_log"),
+        auto_applied_recommendations=result.get("auto_applied_recommendations"),
+        first_pass_metrics=result.get("first_pass_metrics"),
     )
     result["review_delta_summary"] = build_sql_delta_summary(previous_result, result, previous_report, report)
+    result["conversion_explanation"] = build_conversion_explanation(
+        filename,
+        discovery,
+        result,
+        result["mapping_trace_summary"],
+    )
+    result["score_explanation"] = build_score_explanation(
+        result.get("quality_score"),
+        result.get("first_pass_metrics"),
+        result.get("query_summary", {}).get("coverage_pct", 0.0),
+        len(result.get("review_queue", []) or []),
+        len(result.get("gap_items", []) or []),
+    )
+    result["review_queue_summary"] = build_review_queue_summary(
+        result.get("review_queue"),
+        result.get("multi_target_reviews"),
+        result.get("review_decisions"),
+    )
+    result["rationalization_markdown"] = build_rationalization_markdown(
+        filename,
+        discovery,
+        result,
+        result["mapping_trace_summary"],
+    )
     report = generate_rationalization_report(
         filename=filename,
         original_sql=sql_text,
@@ -1467,6 +1852,10 @@ def _convert_file(filename: str):
         review_delta_summary=result.get("review_delta_summary"),
         effective_patches=result.get("effective_patches"),
         dbx_optimization_findings=result.get("dbx_optimization_findings"),
+        route_resolutions=result.get("route_resolutions"),
+        run_log=result.get("run_log"),
+        auto_applied_recommendations=result.get("auto_applied_recommendations"),
+        first_pass_metrics=result.get("first_pass_metrics"),
     )
     reports[filename] = report
     conversion_results[filename] = result
@@ -1481,7 +1870,10 @@ def _test_file(filename: str):
     discovery = discovery_results[filename]
     conversion = conversion_results[filename]
     sql_text = uploaded_sqls[filename]
+    run_log = list(conversion.get("run_log", []))
+    _append_run_log(run_log, "validation", "running", f"Starting synthetic validation for {filename}.")
 
+    _append_run_log(run_log, "validation", "running", "Generating scenario-driven synthetic fixtures.")
     mock_data = generate_mock_data(
         discovery,
         kb,
@@ -1493,6 +1885,7 @@ def _test_file(filename: str):
     legacy_result = execute_sql_on_mock(sql_text, mock_data["ddm_tables"], dialect="ddm")
     merged_tables = dict(mock_data["ddm_tables"])
     merged_tables.update(mock_data["usdh_tables"])
+    _append_run_log(run_log, "validation", "running", "Executing legacy and converted SQL on synthetic fixtures.")
     converted_result = execute_sql_on_mock(conversion["converted_sql"], merged_tables, dialect="usdh")
     comparison = compare_results(legacy_result, converted_result)
 
@@ -1504,6 +1897,7 @@ def _test_file(filename: str):
     }
     retriever = _semantic_retriever()
     triage_recommendation, triage_run, triage_retrieval = _test_triage_agent().analyze(filename, discovery, conversion, test_payload, retriever=retriever)
+    _append_run_log(run_log, "validation", "running", "Summarizing validation results and triage guidance.")
     test_payload["triage_recommendation"] = triage_recommendation
     test_payload["retrieval_traces"] = {"test_triage": triage_retrieval}
     test_payload["agent_runs"] = list(conversion.get("agent_runs", [])) + [triage_run]
@@ -1546,7 +1940,32 @@ def _test_file(filename: str):
         test_result=test_payload,
     )
     test_payload["decision_impact_summary"] = conversion["decision_impact_summary"]
+    test_payload["validation_summary"] = build_validation_summary(test_payload, conversion)
+    test_payload["conversion_explanation"] = build_conversion_explanation(
+        filename,
+        discovery_results.get(filename),
+        conversion,
+        conversion.get("mapping_trace_summary", []),
+        test_result=test_payload,
+    )
+    test_payload["score_explanation"] = conversion.get("score_explanation") or build_score_explanation(
+        conversion.get("quality_score"),
+        conversion.get("first_pass_metrics"),
+        conversion.get("query_summary", {}).get("coverage_pct", 0.0),
+        len(conversion.get("review_queue", []) or []),
+        len(conversion.get("gap_items", []) or []),
+    )
+    test_payload["review_queue_summary"] = conversion.get("review_queue_summary") or build_review_queue_summary(
+        conversion.get("review_queue"),
+        conversion.get("multi_target_reviews"),
+        conversion.get("review_decisions"),
+    )
+    test_payload["cte_lineage_summary"] = conversion.get("cte_lineage_summary") or build_cte_lineage_summary(discovery_results.get(filename))
+    test_payload["scenario_plan"]["narrative"] = build_scenario_narrative(test_payload.get("scenario_plan"), discovery_results.get(filename), conversion)
+    test_payload["run_log"] = run_log
+    _refresh_reviewer_surfaces(filename, discovery, conversion, test_payload)
 
+    _append_run_log(run_log, "validation", "completed", "Synthetic validation summary is ready.")
     reports[filename] = generate_rationalization_report(
         filename=filename,
         original_sql=sql_text,
@@ -1580,7 +1999,11 @@ def _test_file(filename: str):
         review_delta_summary=conversion.get("review_delta_summary"),
         effective_patches=conversion.get("effective_patches"),
         dbx_optimization_findings=conversion.get("dbx_optimization_findings"),
+        route_resolutions=conversion.get("route_resolutions"),
         test_result=test_payload,
+        run_log=run_log,
+        auto_applied_recommendations=conversion.get("auto_applied_recommendations"),
+        first_pass_metrics=conversion.get("first_pass_metrics"),
     )
     _record_stage_trace("test", filename, {
         **conversion,
@@ -1757,6 +2180,71 @@ def _to_gap(payload: dict):
         recommended_action=payload.get("recommended_action", ""),
         confidence=float(payload.get("confidence", 0.0)),
     )
+
+
+def _auto_applied_source_bucket(source: str) -> str:
+    normalized = str(source or "").strip().lower()
+    if any(token in normalized for token in {"published", "govern", "review_override", "reviewed"}):
+        return "governed"
+    if any(token in normalized for token in {"agent", "llm"}):
+        return "llm"
+    return "deterministic"
+
+
+def _refresh_reviewer_surfaces(filename: str, discovery: dict, conversion: dict, test_payload: Optional[dict] = None):
+    surface = build_primary_review_surface(
+        conversion.get("review_queue"),
+        conversion.get("review_decisions"),
+        test_result=test_payload,
+        conversion_result=conversion,
+    )
+    validation_gate_summary = build_validation_gate_summary(test_payload, conversion)
+    validation_gate_summary["linked_conflict_count"] = len(surface.get("primary_conflicts", []))
+    validation_gate_summary["linked_conflicts_preview"] = [
+        {
+            "review_key": item.get("review_key", ""),
+            "title": item.get("title", ""),
+            "why_now": item.get("why_now", ""),
+        }
+        for item in surface.get("primary_conflicts", [])[:5]
+    ]
+    traceability_report = build_traceability_report(
+        filename,
+        discovery,
+        {
+            **conversion,
+            "follow_up_items": surface.get("follow_up_items", []),
+        },
+        conversion.get("mapping_trace_summary", []),
+        test_result=test_payload,
+    )
+
+    conversion["first_pass_validation"] = test_payload or {}
+    conversion["validation_gate_summary"] = validation_gate_summary
+    conversion["primary_conflicts"] = surface.get("primary_conflicts", [])
+    conversion["follow_up_items"] = surface.get("follow_up_items", [])
+    conversion["reusable_candidates"] = surface.get("reusable_candidates", [])
+    conversion["tuning_notes"] = surface.get("tuning_notes", [])
+    conversion["traceability_report"] = traceability_report
+
+    first_pass_metrics = conversion.get("first_pass_metrics") or {}
+    if first_pass_metrics:
+        first_pass_metrics["manual_conflict_count"] = len(conversion["primary_conflicts"])
+        first_pass_metrics["validation_linked_conflict_count"] = len([item for item in conversion["primary_conflicts"] if item.get("failure_linked_checks")])
+        source_counts = {}
+        for item in conversion.get("auto_applied_recommendations", []) or []:
+            bucket = _auto_applied_source_bucket(item.get("source", ""))
+            source_counts[bucket] = source_counts.get(bucket, 0) + 1
+        first_pass_metrics["auto_applied_sources"] = source_counts
+        conversion["first_pass_metrics"] = first_pass_metrics
+
+    if test_payload is not None:
+        test_payload["validation_gate_summary"] = validation_gate_summary
+        test_payload["primary_conflicts"] = conversion["primary_conflicts"]
+        test_payload["follow_up_items"] = conversion["follow_up_items"]
+        test_payload["reusable_candidates"] = conversion["reusable_candidates"]
+        test_payload["tuning_notes"] = conversion["tuning_notes"]
+        test_payload["traceability_report"] = traceability_report
 
 
 def _to_rationalization(payload: dict):

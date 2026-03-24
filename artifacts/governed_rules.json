@@ -1,7 +1,7 @@
 {
   "version": "v1",
-  "generated_at": "2026-03-22T05:12:58Z",
-  "rule_count": 4,
+  "generated_at": "2026-03-24T11:43:05Z",
+  "rule_count": 5,
   "rules": [
     {
       "key": "LOOKUP:TDPROC_FACT.CUST_KEY_ID",
@@ -45,6 +45,17 @@
       "source": "bootstrapped_candidate",
       "filename": "",
       "review_key": "split_column:TDPROC_FACT.MCR_RSN_CD",
+      "status": "published"
+    },
+    {
+      "key": "C.CLMNT_KEY_ID",
+      "value": "T_GRP_MBR.mbr_multpurp_1_txt",
+      "rule_type": "derived_expression",
+      "resolution_type": "runtime_override",
+      "scope": "global",
+      "source": "review_decision",
+      "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
+      "review_key": "consistency:cross_table:C.CLMNT_KEY_ID",
       "status": "published"
     }
   ]

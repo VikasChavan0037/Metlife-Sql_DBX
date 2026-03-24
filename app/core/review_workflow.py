@@ -59,23 +59,29 @@ def build_multi_target_reviews(discovery: dict, knowledge_base, active_overrides
                 "override_value": item["target"],
                 "rationale": f"{item['mapped_column_count']} mapped columns in this query land on {item['target']}",
             })
-        reviews.append({
+        review_item = {
             "review_key": f"route:{source_table}",
             "review_type": "multi_target_route",
             "source_table": source_table,
             "base_target": f"{base_mapping.usdh_schema}.{base_mapping.usdh_table}" if base_mapping else None,
             "active_target": active_target,
             "blocking": not bool(active_target),
+            "state": "published_rule" if route_rule else ("file_override" if active_target else "candidate_rule_required"),
             "summary": (
                 f"{source_short} maps to multiple USDH targets in this query and needs reviewer confirmation."
                 if not active_target else
                 f"{source_short} maps to multiple USDH targets; current route is resolved to {active_target}."
             ),
+            "source": getattr(route_rule, "source_type", "deterministic_compiler") if route_rule else (resolution.get("route_resolution") if resolution else ("review_override" if active_target else "deterministic_compiler")),
+            "confidence": 0.9 if active_target else 0.75,
+            "active_scope": "published" if route_rule else ("file" if active_target else "none"),
             "resolution_source": getattr(route_rule, "source_type", "review") if route_rule else (resolution.get("route_resolution") if resolution else ("review_override" if active_target else None)),
             "candidate_targets": candidate_targets,
             "override_key": override_key,
             "recommendations": recommendations,
-        })
+        }
+        review_item.update(_canonical_review_defaults(review_item))
+        reviews.append(review_item)
     return reviews
 
 
@@ -110,6 +116,9 @@ def build_consistency_findings(discovery: dict, knowledge_base, gap_items: Optio
             "recommended_resolution": "Confirm the intended target route in Review & Rerun and promote the rule only if it generalizes.",
             "candidate_actions": candidate_actions,
             "status": "pending" if review.get("blocking") else "resolved",
+            "state": review.get("state", "candidate_rule_required"),
+            "source": review.get("source", "deterministic_compiler"),
+            "active_scope": review.get("active_scope", "none"),
             "confidence": 0.9,
             "query_scoped": True,
         }
@@ -129,6 +138,9 @@ def build_consistency_findings(discovery: dict, knowledge_base, gap_items: Optio
             "recommended_resolution": "Approve a route rule, derived rule, or join-path rule before treating the conversion as review-ready.",
             "candidate_actions": candidate_actions,
             "status": "pending",
+            "state": "unresolved_missing_rule",
+            "source": gap.get("source", "deterministic_compiler"),
+            "active_scope": "none",
             "confidence": gap.get("confidence", 0.85),
             "query_scoped": True,
         }
@@ -141,7 +153,7 @@ def build_consistency_findings(discovery: dict, knowledge_base, gap_items: Optio
 def build_review_queue(discovery: dict, gap_items: List[dict], multi_target_reviews: List[dict], consistency_findings: Optional[List[dict]] = None) -> List[dict]:
     queue = []
     for index, gap in enumerate(gap_items or [], start=1):
-        queue.append({
+        review_item = {
             "review_key": f"gap:{index}:{gap.get('source_span', 'unknown')}",
             "review_type": "gap",
             "severity": gap.get("severity", "medium"),
@@ -150,12 +162,19 @@ def build_review_queue(discovery: dict, gap_items: List[dict], multi_target_revi
             "summary": gap.get("missing_evidence", ""),
             "source_span": gap.get("source_span", ""),
             "category": gap.get("category", "unknown"),
+            "state": "unresolved_missing_rule" if gap.get("category") in {"reviewed_unbound_override", "cross_table_column_mapping", "cross_table_binding", "missing_join_path", "missing_pattern_rule"} else "pending_review",
+            "source": gap.get("source", "deterministic_compiler"),
+            "confidence": gap.get("confidence", 0.0),
+            "active_scope": "none",
             "recommendations": build_gap_recommendations(gap),
             "candidate_targets": gap.get("candidate_targets", []),
-        })
-    queue.extend(multi_target_reviews)
+        }
+        review_item.update(_canonical_review_defaults(review_item))
+        review_item.update(_reviewer_guidance(review_item))
+        queue.append(review_item)
+    queue.extend(_with_canonical_defaults(multi_target_reviews))
     for item in consistency_findings or []:
-        queue.append({
+        review_item = {
             "review_key": f"consistency:{item.get('finding_id', 'unknown')}",
             "review_type": "consistency_finding",
             "severity": item.get("severity", "medium"),
@@ -164,9 +183,16 @@ def build_review_queue(discovery: dict, gap_items: List[dict], multi_target_revi
             "summary": item.get("impact", ""),
             "source_span": item.get("subject", ""),
             "category": item.get("category", "consistency"),
+            "state": item.get("state", item.get("status", "pending")),
+            "source": item.get("source", "workbook_registry"),
+            "confidence": item.get("confidence", 0.0),
+            "active_scope": item.get("active_scope", "none"),
             "recommendations": item.get("candidate_actions", []),
             "candidate_targets": item.get("conflicting_evidence", []),
-        })
+        }
+        review_item.update(_canonical_review_defaults(review_item))
+        review_item.update(_reviewer_guidance(review_item))
+        queue.append(review_item)
     queue.sort(key=lambda item: (0 if item.get("blocking") else 1, _severity_rank(item.get("severity", "medium")), item.get("review_type", ""), item.get("review_key", "")))
     return queue
 
@@ -187,7 +213,7 @@ def build_dbx_optimization_reviews(dbx_optimization_findings: Optional[List[dict
             "severity": finding.get("severity", "low"),
             "confidence": finding.get("confidence", 0.0),
         }, sort_keys=True)
-        reviews.append({
+        review_item = {
             "review_key": f"dbx_opt:{finding_id}",
             "review_type": "dbx_optimization",
             "severity": finding.get("severity", "low"),
@@ -196,24 +222,31 @@ def build_dbx_optimization_reviews(dbx_optimization_findings: Optional[List[dict
             "summary": finding.get("issue", ""),
             "source_span": finding_id,
             "category": "dbx_optimization",
+            "state": "tuning_advisory",
             "recommendations": [
                 {
-                    "label": "Record advisory",
+                    "label": "Keep as tuning note",
                     "action_type": "optimization_advisory",
                     "override_key": override_key,
                     "override_value": override_value,
-                    "rationale": "Persist this Databricks optimization advisory as a reviewed optimization patch without changing compiled SQL.",
+                    "rationale": "Persist this Databricks tuning note without changing compiled SQL.",
                 },
                 {
-                    "label": "Submit optimization candidate",
+                    "label": "Submit reusable tuning note",
                     "action_type": "optimization_governance_candidate",
                     "override_key": override_key,
                     "override_value": override_value,
-                    "rationale": "Persist this Databricks optimization advisory and submit it for governance review as a reusable optimization note.",
+                    "rationale": "Persist this Databricks tuning note and submit it for governance review as a reusable optimization note.",
                 },
             ],
             "candidate_targets": finding.get("evidence", []),
-        })
+            "source": finding.get("source", "deterministic_optimizer"),
+            "confidence": finding.get("confidence", 0.0),
+            "active_scope": "metadata_only",
+        }
+        review_item.update(_canonical_review_defaults(review_item))
+        review_item.update(_reviewer_guidance(review_item))
+        reviews.append(review_item)
     return reviews
 
 
@@ -235,9 +268,9 @@ def build_gap_recommendations(gap: dict) -> List[dict]:
                 "rationale": f"Reviewer can route {override_key} to {candidate} and rerun conversion.",
             })
         recommendations.append({
-            "label": "Escalate mapping",
+            "label": "Request reusable rule review",
             "action_type": "mapping_follow_up",
-            "rationale": "Candidate targets are ambiguous or split. Review workbook comments and confirm the intended USDH expression.",
+            "rationale": "Candidate targets are ambiguous or split. Review workbook evidence and stage a reusable rule if the answer generalizes.",
         })
     elif category in {"cross_table_column_mapping", "split_or_missing_column_mapping"} and override_key and unsupported_candidates:
         recommendations.append({
@@ -248,30 +281,30 @@ def build_gap_recommendations(gap: dict) -> List[dict]:
             "rationale": "Workbook evidence indicates the target field is unavailable. Persist an explicit unsupported outcome and compile a NULL placeholder until a governed expression exists.",
         })
         recommendations.append({
-            "label": "Escalate mapping",
+            "label": "Request reusable rule review",
             "action_type": "mapping_follow_up",
-            "rationale": "Keep this as a governance/mapping follow-up if a real target expression should exist.",
+            "rationale": "Keep this as a reusable rule follow-up if a real target expression should exist.",
         })
     elif category == "missing_pattern_rule":
         recommendations.append({
-            "label": "Add workbook pattern rule",
+            "label": "Submit reusable pattern rule",
             "action_type": "kb_update",
             "rationale": "Pattern-driven rewrite is blocked until the rule exists in the knowledge base.",
         })
         recommendations.append({
-            "label": "Keep as review-required",
+            "label": "Keep as review-only",
             "action_type": "manual_review",
             "rationale": "Do not silently rewrite until the pattern rule is confirmed by a reviewer.",
         })
     elif category == "unmapped_column":
         recommendations.append({
-            "label": "Extend mapping workbook",
+            "label": "Request mapping extension",
             "action_type": "kb_update",
             "rationale": "No exact column mapping exists yet for this source field.",
         })
     else:
         recommendations.append({
-            "label": "Manual review required",
+            "label": "Record review note",
             "action_type": "manual_review",
             "rationale": gap.get("recommended_action", "Review the surfaced ambiguity and decide the next conversion action."),
         })
@@ -338,7 +371,7 @@ def _find_target_entity_candidate(knowledge_base, source_table: str, active_targ
 
 def _entity_candidate_action(entry) -> dict:
     return {
-        "label": "Submit target entity candidate",
+        "label": "Submit reusable target-entity rule",
         "action_type": "entity_governance_candidate",
         "override_key": f"entity:{entry.source_ddm_table}:{entry.canonical_usdh_table}",
         "override_value": json.dumps(to_dict(entry), sort_keys=True),
@@ -348,7 +381,7 @@ def _entity_candidate_action(entry) -> dict:
 
 def _join_path_candidate_action(join_path) -> dict:
     return {
-        "label": "Submit join path candidate",
+        "label": "Submit reusable join-path rule",
         "action_type": "join_path_governance_candidate",
         "override_key": f"join_path:{join_path.from_entity_id}->{join_path.to_entity_id}",
         "override_value": json.dumps(to_dict(join_path), sort_keys=True),
@@ -509,3 +542,217 @@ def _review_title_for_gap(gap: dict) -> str:
     category = gap.get("category", "gap").replace("_", " ").title()
     source_span = gap.get("source_span", "")
     return f"{category}: {source_span}" if source_span else category
+
+
+def _with_canonical_defaults(items: List[dict]) -> List[dict]:
+    output = []
+    for item in items or []:
+        enriched = dict(item)
+        enriched.update(_canonical_review_defaults(enriched))
+        enriched.update(_reviewer_guidance(enriched))
+        output.append(enriched)
+    return output
+
+
+def _canonical_review_defaults(review_item: dict) -> dict:
+    default_override_key = ""
+    default_override_value = ""
+    default_resolution_type = ""
+    reasoning_class = "manual_review_required"
+    default_confidence = 0.0
+
+    review_type = str(review_item.get("review_type", "")).strip().lower()
+    recommendations = list(review_item.get("recommendations", []) or [])
+    active_target = str(review_item.get("active_target", "")).strip()
+    override_key = str(review_item.get("override_key", "")).strip()
+    candidate_targets = [str(item) for item in review_item.get("candidate_targets", []) if str(item).strip()]
+
+    if review_type == "multi_target_route" and override_key and active_target:
+        default_override_key = override_key
+        default_override_value = active_target
+        default_resolution_type = "runtime_override"
+        reasoning_class = "resolved_route_alignment"
+        default_confidence = 0.9
+    elif review_type == "dbx_optimization":
+        optimization_note = next((item for item in recommendations if str(item.get("action_type", "")).strip() == "optimization_advisory"), None)
+        if optimization_note:
+            default_override_key = str(optimization_note.get("override_key", "")).strip()
+            default_override_value = str(optimization_note.get("override_value", "")).strip()
+            default_resolution_type = "optimization_advisory"
+            reasoning_class = "optimization_metadata_note"
+            default_confidence = float(review_item.get("confidence", 0.0) or 0.0)
+    else:
+        runtime_action_types = {"route_override", "column_override", "derived_expression", "unsupported_field"}
+        actionable = [
+            item for item in recommendations
+            if str(item.get("override_key", "")).strip() and str(item.get("override_value", "")).strip()
+        ]
+        runtime_choices = [
+            item for item in actionable
+            if str(item.get("action_type", "")).strip() in runtime_action_types
+        ]
+        unique_runtime_choices = {
+            (
+                str(item.get("action_type", "")).strip(),
+                str(item.get("override_key", "")).strip(),
+                str(item.get("override_value", "")).strip(),
+            )
+            for item in runtime_choices
+        }
+        if len(unique_runtime_choices) == 1 and runtime_choices:
+            only = runtime_choices[0]
+            default_override_key = str(only.get("override_key", "")).strip()
+            default_override_value = str(only.get("override_value", "")).strip()
+            action_type = str(only.get("action_type", "")).strip()
+            if action_type == "unsupported_field":
+                default_resolution_type = "unsupported_field"
+                reasoning_class = "unsupported_workbook_mapping"
+                default_confidence = 0.92
+            elif action_type == "route_override":
+                default_resolution_type = "runtime_override"
+                reasoning_class = "single_route_resolution"
+                default_confidence = max(float(review_item.get("confidence", 0.0) or 0.0), 0.9)
+            elif action_type in {"column_override", "derived_expression"}:
+                default_resolution_type = "runtime_override"
+                reasoning_class = "single_candidate_mapping"
+                default_confidence = 0.86 if action_type == "derived_expression" else 0.84
+        elif len(actionable) == 1:
+            only = actionable[0]
+            default_override_key = str(only.get("override_key", "")).strip()
+            default_override_value = str(only.get("override_value", "")).strip()
+            action_type = str(only.get("action_type", "")).strip()
+            if action_type == "unsupported_field":
+                default_resolution_type = "unsupported_field"
+                reasoning_class = "unsupported_workbook_mapping"
+                default_confidence = 0.92
+            elif action_type in {"column_override", "derived_expression", "route_override"}:
+                default_resolution_type = "runtime_override"
+                reasoning_class = "single_actionable_choice"
+                default_confidence = 0.84
+        elif len(candidate_targets) == 1:
+            default_override_key = str(review_item.get("override_key") or _override_key_from_source_span(review_item.get("source_span", "")) or "").strip()
+            default_override_value = candidate_targets[0]
+            if default_override_key and default_override_value:
+                default_resolution_type = "runtime_override"
+                reasoning_class = "single_visible_candidate"
+                default_confidence = 0.82
+
+    return {
+        "default_override_key": default_override_key,
+        "default_override_value": default_override_value,
+        "default_resolution_type": default_resolution_type,
+        "reasoning_class": reasoning_class,
+        "default_confidence": default_confidence,
+        "default_auto_applicable": bool(default_override_key and default_override_value and default_resolution_type in {"runtime_override", "unsupported_field", "optimization_advisory"}),
+    }
+
+
+def _reviewer_guidance(review_item: dict) -> dict:
+    review_type = str(review_item.get("review_type", "")).strip().lower()
+    category = str(review_item.get("category", "")).strip().lower()
+    active_target = str(review_item.get("active_target", "")).strip()
+    candidate_targets = review_item.get("candidate_targets", []) or []
+    state = str(review_item.get("state", "")).strip().lower()
+
+    guidance = {
+        "review_group": "general",
+        "reviewer_state_label": _state_label(state),
+        "reviewer_scope_label": _scope_label(str(review_item.get("active_scope", "")).strip().lower()),
+        "reviewer_what": "The compiler found a migration decision that still needs confirmation.",
+        "reviewer_decision": "Choose whether to apply the decision only to this file, submit it as a reusable rule, or leave a review note.",
+        "reviewer_recommendation": review_item.get("summary", "") or "Review the recommendation and confirm the intended behavior.",
+    }
+
+    if review_type == "multi_target_route":
+        source_table = str(review_item.get("source_table", "")).split(".")[-1]
+        target_count = len(candidate_targets)
+        guidance.update({
+            "review_group": "route",
+            "reviewer_what": f"{source_table or 'This source table'} maps to {target_count} different target tables in the current query.",
+            "reviewer_decision": "Confirm the target route to use for this file. If that route should be reusable, submit it as a reusable rule.",
+            "reviewer_recommendation": (
+                f"The current route is {active_target}. Keep it if the query grain is correct, or pick a different target below."
+                if active_target else
+                "Pick the target table that matches the business grain of the query."
+            ),
+        })
+        return guidance
+
+    if category in {"missing_join_path", "cross_table_binding", "cross_table_column_mapping", "reviewed_unbound_override"}:
+        guidance.update({
+            "review_group": "join_path",
+            "reviewer_what": "A mapped field appears to belong to a different target path than the route the compiler is currently using.",
+            "reviewer_decision": "Either keep the current route and submit a reusable join-path rule, or apply a file-only mapping if you know the correct target for this query.",
+            "reviewer_recommendation": (
+                f"Keep the current route and submit a reusable join-path rule if {active_target} is still the right target path."
+                if active_target else
+                "Use a reusable join-path rule when this pattern should recur across files."
+            ),
+        })
+        return guidance
+
+    if category in {"split_or_missing_column_mapping", "unmapped_column"}:
+        guidance.update({
+            "review_group": "mapping",
+            "reviewer_what": "The compiler does not yet have one trusted target expression for this source field.",
+            "reviewer_decision": "Choose the target expression for this file, or mark the field unsupported if no valid target exists.",
+            "reviewer_recommendation": (
+                "A single safe target is already visible. Apply it to this file if it matches the intended business meaning."
+                if review_item.get("default_auto_applicable") else
+                "Review the candidate mappings before deciding whether this field is reusable or unsupported."
+            ),
+        })
+        return guidance
+
+    if category in {"missing_pattern_rule"}:
+        guidance.update({
+            "review_group": "pattern_rule",
+            "reviewer_what": "The compiler recognized a business pattern but does not yet have a reusable rule to rewrite it safely.",
+            "reviewer_decision": "Submit a reusable pattern rule if this behavior should be supported broadly, or leave a review note if the logic is still uncertain.",
+            "reviewer_recommendation": "Prefer a reusable rule when the pattern is expected in other files.",
+        })
+        return guidance
+
+    if review_type == "dbx_optimization":
+        guidance.update({
+            "review_group": "optimization",
+            "reviewer_what": "This is a Databricks tuning note. It does not block correctness.",
+            "reviewer_decision": "Keep it as a tuning note or publish it as reusable optimization guidance later.",
+            "reviewer_recommendation": "You can ignore this during correctness review.",
+        })
+        return guidance
+
+    if review_type == "consistency_finding":
+        guidance.update({
+            "review_group": "consistency",
+            "reviewer_what": "The current query and the governed registry are not fully aligned for this item.",
+            "reviewer_decision": "Confirm whether a reusable rule should be created or whether the query should keep a file-only decision.",
+            "reviewer_recommendation": "Use a reusable rule only if the same route or join behavior should be trusted across files.",
+        })
+        return guidance
+
+    return guidance
+
+
+def _state_label(state: str) -> str:
+    mapping = {
+        "unresolved_missing_rule": "Missing reusable rule",
+        "pending_review": "Needs review",
+        "candidate_rule_required": "Candidate rule available",
+        "published_rule": "Published reusable rule",
+        "file_override": "File-only route active",
+        "pending": "Pending review",
+        "resolved": "Resolved",
+        "tuning_advisory": "Tuning note",
+    }
+    return mapping.get(state, state.replace("_", " ").strip().title() or "Needs review")
+
+
+def _scope_label(scope: str) -> str:
+    mapping = {
+        "published": "Reusable across files",
+        "file": "Current file only",
+        "none": "No active rule yet",
+        "metadata_only": "Metadata only",
+    }
+    return mapping.get(scope, scope.replace("_", " ").strip().title() or "No active rule yet")

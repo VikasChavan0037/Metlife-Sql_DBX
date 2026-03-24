@@ -48,7 +48,7 @@ def build_decision_impact_summary(
         if entry.get("transform_type") in OVERRIDE_TRANSFORMS
     ]
     remaining_blockers = [gap for gap in gap_items if gap.get("blocking")]
-    missing_governed_rules = _missing_governed_rules(remaining_blockers)
+    missing_governed_rules = _missing_governed_rules(remaining_blockers, conversion_result.get("route_resolutions", []))
     score = float(quality.get("total_score", 0.0) or 0.0)
     review_ready = bool(quality.get("review_ready", False))
     execution_match = comparison.get("match") if comparison else None
@@ -94,19 +94,26 @@ def build_decision_impact_summary(
     return to_dict(summary)
 
 
-def _missing_governed_rules(remaining_blockers: List[dict]) -> List[Dict[str, Any]]:
+def _missing_governed_rules(remaining_blockers: List[dict], route_resolutions: List[dict] | None = None) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     seen = set()
+    route_resolutions = route_resolutions or []
     for gap in remaining_blockers:
         category = gap.get("category", "")
         if category not in GOVERNED_RULE_GAP_CATEGORIES:
             continue
         rule_family = _rule_family_for_gap(category)
+        route_context = _route_context_for_gap(gap, route_resolutions)
         candidate = {
             "rule_family": rule_family,
             "source_span": gap.get("source_span", ""),
             "reason": gap.get("missing_evidence", ""),
             "recommended_action": gap.get("recommended_action", ""),
+            "state": gap.get("state", "unresolved_missing_rule"),
+            "source": gap.get("source", "deterministic_compiler"),
+            "confidence": gap.get("confidence", 0.0),
+            "active_scope": gap.get("active_scope", "none"),
+            "route_context": route_context,
         }
         signature = (rule_family, candidate["source_span"])
         if signature in seen:
@@ -122,6 +129,23 @@ def _rule_family_for_gap(category: str) -> str:
     if category == "missing_pattern_rule":
         return "pattern_rule"
     return "governed_rule"
+
+
+def _route_context_for_gap(gap: dict, route_resolutions: List[dict]) -> str:
+    source_span = str(gap.get("source_span", "")).strip()
+    if not source_span:
+        return ""
+    source_table = ""
+    parts = [part for part in source_span.split(".") if part]
+    if len(parts) >= 2:
+        source_table = parts[-2].upper()
+    if not source_table:
+        return ""
+    for item in route_resolutions:
+        route_table = str(item.get("source_table", "")).split(".")[-1].upper()
+        if route_table == source_table and item.get("resolved_target"):
+            return str(item.get("resolved_target"))
+    return ""
 
 
 def _accuracy_ceiling_reason(

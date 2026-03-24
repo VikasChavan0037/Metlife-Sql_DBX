@@ -83,6 +83,14 @@
       "description": "Focused case for governed unsupported mappings such as provider-side unavailable attributes.",
       "focus_patterns": [],
       "counts_toward_acceptance": false
+    },
+    {
+      "case_id": "ddm_planutilization_memberactivity_report_exploratory",
+      "filename": "DDM_PlanUtilization_MemberActivity_Report.sql",
+      "family": "unclassified",
+      "description": "Auto-discovered benchmark case awaiting review and family classification.",
+      "focus_patterns": [],
+      "counts_toward_acceptance": false
     }
   ],
   "default_cases": [
